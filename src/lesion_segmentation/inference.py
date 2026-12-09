@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import os
+import hashlib
+import shutil
+import tempfile
+from urllib.request import urlopen
 from pathlib import Path
 
 import cv2
@@ -26,6 +30,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CHECKPOINT = PROJECT_ROOT / "model" / "best_model_segmented.pth"
 
 
+def _is_lfs_pointer(path: Path) -> bool:
+    try:
+        with path.open("rb") as checkpoint_file:
+            return checkpoint_file.read(128).startswith(
+                b"version https://git-lfs.github.com/spec/v1"
+            )
+    except OSError:
+        return False
+
+
 def load_segmenter(checkpoint_path=None, device=None):
     """Load the standalone training checkpoint produced by train.py."""
     if device is None:
@@ -35,14 +49,39 @@ def load_segmenter(checkpoint_path=None, device=None):
             "DR_SEGMENTATION_CHECKPOINT", DEFAULT_CHECKPOINT
         )
     checkpoint_path = Path(checkpoint_path)
-    if not checkpoint_path.is_file():
-        raise FileNotFoundError(
-            f"Segmentation checkpoint not found: {checkpoint_path}. "
-            "Copy best_model.pth from the Kaggle training output to "
-            "model/best_model_segmented.pth, or set DR_SEGMENTATION_CHECKPOINT."
-        )
+    if not checkpoint_path.is_file() or _is_lfs_pointer(checkpoint_path):
+        checkpoint_url = os.environ.get("DR_SEGMENTATION_CHECKPOINT_URL")
+        if checkpoint_url:
+            cache_key = hashlib.sha256(checkpoint_url.encode("utf-8")).hexdigest()[:16]
+            checkpoint_path = Path(tempfile.gettempdir()) / f"dr_segmenter_{cache_key}.pth"
+            if not checkpoint_path.is_file():
+                temporary_path = checkpoint_path.with_suffix(".download")
+                try:
+                    with urlopen(checkpoint_url, timeout=180) as response, temporary_path.open("wb") as output:
+                        shutil.copyfileobj(response, output)
+                    temporary_path.replace(checkpoint_path)
+                except Exception as error:
+                    temporary_path.unlink(missing_ok=True)
+                    raise FileNotFoundError(
+                        "Could not download the segmentation checkpoint from "
+                        "DR_SEGMENTATION_CHECKPOINT_URL. Check that it is a direct, "
+                        "public download URL."
+                    ) from error
+        else:
+            raise FileNotFoundError(
+                f"Segmentation checkpoint not found: {checkpoint_path}. "
+                "If this file contains a Git LFS pointer, Railway will not fetch "
+                "the LFS object automatically. You can set "
+                "DR_SEGMENTATION_CHECKPOINT_URL to a direct download URL."
+            )
 
-    checkpoint = torch.load(checkpoint_path, map_location=device)
+    # This is a project-generated checkpoint containing metadata as well as weights.
+    # Specify the legacy mode because PyTorch 2.6+ defaults to weights_only=True.
+    checkpoint = torch.load(
+        checkpoint_path,
+        map_location=device,
+        weights_only=False,
+    )
     checkpoint_lesions = tuple(checkpoint.get("lesions", LESIONS))
     if checkpoint_lesions != LESIONS:
         raise ValueError(
