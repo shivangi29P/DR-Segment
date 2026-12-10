@@ -119,25 +119,21 @@ async def lifespan(app: FastAPI):
     app.state.config = config
     app.state.device = device
 
-    # try:
-    #     (
-    #         app.state.segmenter,
-    #         app.state.segmenter_image_size,
-    #         app.state.segmenter_threshold,
-    #     ) = load_segmenter(
-    #         os.environ.get("DR_SEGMENTATION_CHECKPOINT"),
-    #         device=device,
-    #     )
-    #     app.state.segmentation_message = "Lesion segmentation is ready."
-    # except FileNotFoundError as error:
-    #     app.state.segmenter = None
-    #     app.state.segmenter_image_size = None
-    #     app.state.segmenter_threshold = None
-    #     app.state.segmentation_message = str(error)
-    app.state.segmenter = None
-    app.state.segmenter_image_size = None
-    app.state.segmenter_threshold = None
-    app.state.segmentation_message = "Temporarily disabled for testing."
+    try:
+        (
+            app.state.segmenter,
+            app.state.segmenter_image_size,
+            app.state.segmenter_threshold,
+        ) = load_segmenter(
+            os.environ.get("DR_SEGMENTATION_CHECKPOINT"),
+            device=device,
+        )
+        app.state.segmentation_message = "Lesion segmentation is ready."
+    except FileNotFoundError as error:
+        app.state.segmenter = None
+        app.state.segmenter_image_size = None
+        app.state.segmenter_threshold = None
+        app.state.segmentation_message = str(error)
 
     # One Grad-CAM object reused by requests.
     from src.gradcam import GradCAM
