@@ -261,40 +261,44 @@ def predict(image: UploadFile = File(...)):
     # Run inference + Grad-CAM
     # =========================================================
 
-    try:
+    # try:
 
-        with app.state.inference_lock:
+    #     with app.state.inference_lock:
 
-            result = predict_and_explain(
-                rgb,
-                app.state.model,
-                app.state.config,
-                app.state.device,
-                app.state.gradcam,
-            )
+    #         result = predict_and_explain(
+    #             rgb,
+    #             app.state.model,
+    #             app.state.config,
+    #             app.state.device,
+    #             app.state.gradcam,
+    #         )
 
-            segmentation_overlay = None
-            segmentation_probability = None
-            segmentation_lesion_stats = None
-            if app.state.segmenter is not None:
-                (
-                    segmentation_overlay,
-                    segmentation_probability,
-                    segmentation_lesion_stats,
-                ) = predict_segmentation_visuals(
-                    rgb,
-                    app.state.segmenter,
-                    app.state.segmenter_image_size,
-                    app.state.segmenter_threshold,
-                    app.state.device,
-                )
+    #         segmentation_overlay = None
+    #         segmentation_probability = None
+    #         segmentation_lesion_stats = None
+    #         if app.state.segmenter is not None:
+    #             (
+    #                 segmentation_overlay,
+    #                 segmentation_probability,
+    #                 segmentation_lesion_stats,
+    #             ) = predict_segmentation_visuals(
+    #                 rgb,
+    #                 app.state.segmenter,
+    #                 app.state.segmenter_image_size,
+    #                 app.state.segmenter_threshold,
+    #                 app.state.device,
+    #             )
 
-    except Exception as error:
+    # except Exception as error:
 
-        raise HTTPException(
-            status_code=500,
-            detail=f"Model inference failed: {error}",
-        ) from error
+    #     raise HTTPException(
+    #         status_code=500,
+    #         detail=f"Model inference failed: {error}",
+    #     ) from error
+app.state.segmenter = None
+app.state.segmenter_image_size = None
+app.state.segmenter_threshold = None
+app.state.segmentation_message = "Temporarily disabled for testing."
 
     # =========================================================
     # Create Grad-CAM overlay
