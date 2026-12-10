@@ -20,6 +20,8 @@ import numpy as np
 from fastapi import FastAPI, File, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from src.config import CLASS_NAMES
 from src.gradcam import GradCAM
@@ -175,6 +177,25 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+app.mount(
+    "/styles",
+    StaticFiles(directory=str(PROJECT_ROOT / "styles")),
+    name="styles",
+)
+
+@app.get("/", include_in_schema=False)
+def serve_frontend():
+    return FileResponse(PROJECT_ROOT / "frontend" / "index.html")
+
+@app.get("/backend/app.js", include_in_schema=False)
+def serve_frontend_script():
+    return FileResponse(
+        PROJECT_ROOT / "backend" / "app.js",
+        media_type="text/javascript",
+    )
+    
 
 @app.get("/api/health")
 def health():
