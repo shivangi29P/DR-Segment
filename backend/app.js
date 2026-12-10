@@ -1,4 +1,10 @@
-const API_BASE_URL = "http://127.0.0.1:8000";
+const isLocal =
+  location.protocol === "file:" ||
+  ["localhost", "127.0.0.1"].includes(location.hostname);
+
+const API_BASE_URL = isLocal
+  ? "http://127.0.0.1:8000"
+  : window.location.origin;
 const PREDICT_ENDPOINT = `${API_BASE_URL}/api/predict`;
 const GRADE_NAMES = ["No DR", "Mild", "Moderate", "Severe", "Proliferative DR"];
 
