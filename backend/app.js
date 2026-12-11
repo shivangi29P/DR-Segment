@@ -1,10 +1,5 @@
-const isLocal =
-  location.protocol === "file:" ||
-  ["localhost", "127.0.0.1"].includes(location.hostname);
-
-const API_BASE_URL = isLocal
-  ? "http://127.0.0.1:8000"
-  : window.location.origin;
+const isLocal = location.protocol === "file:" || ["localhost", "127.0.0.1"].includes(location.hostname);
+const API_BASE_URL = isLocal ? "http://127.0.0.1:8000" : window.location.origin;
 const PREDICT_ENDPOINT = `${API_BASE_URL}/api/predict`;
 const GRADE_NAMES = ["No DR", "Mild", "Moderate", "Severe", "Proliferative DR"];
 
@@ -86,64 +81,71 @@ function clearResults() {
   segmentationGuidedEmpty.hidden = false;
 }
 
+function isValidImageValue(value) {
+  return (
+    typeof value === "string" &&
+    (
+      /^data:image\/(png|jpeg|webp);base64,/i.test(value) ||
+      /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(value)
+    )
+  );
+}
+
 function validatePrediction(data) {
-  if (!data || typeof data !== "object") throw new Error("The API response must be a JSON object.");
+  if (!data || typeof data !== "object") {
+    throw new Error("The API response must be a JSON object.");
+  }
   if (!Number.isInteger(data.grade) || data.grade < 0 || data.grade > 4) {
     throw new Error("The API response must include a grade from 0 to 4.");
   }
   if (typeof data.class_name !== "string" || !data.class_name.trim()) {
     throw new Error("The API response is missing class_name.");
   }
-  if (typeof data.confidence !== "number" || !Number.isFinite(data.confidence) || data.confidence < 0 || data.confidence > 1) {
+  if (
+    typeof data.confidence !== "number" ||
+    !Number.isFinite(data.confidence) ||
+    data.confidence < 0 ||
+    data.confidence > 1
+  ) {
     throw new Error("The API response confidence must be between 0 and 1.");
   }
-  if (!Array.isArray(data.probabilities) || data.probabilities.length !== 5 || data.probabilities.some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1)) {
-    throw new Error("The API response must include five probabilities between 0 and 1.");
-  }
-  if (data.heatmap_data_url != null && (typeof data.heatmap_data_url !== "string" || !/^data:image\/(png|jpeg|webp);base64,/i.test(data.heatmap_data_url))) {
-    throw new Error("heatmap_data_url must be a base64 PNG, JPEG, or WebP data URL.");
-  }
-
-
   if (
-  data.preprocessed_data_url != null &&(typeof data.preprocessed_data_url !== "string" ||!/^data:image\/(png|jpeg|webp);base64,/i.test(data.preprocessed_data_url))) {
-  throw new Error("preprocessed_data_url must be a base64 PNG, JPEG, or WebP data URL.");
-  }
-
-    
-  if (
-    data.overlay_data_url != null &&(typeof data.overlay_data_url !== "string" ||!/^data:image\/(png|jpeg|webp);base64,/i.test(data.overlay_data_url))) {
-    throw new Error("overlay_data_url must be a base64 PNG, JPEG, or WebP data URL.");
-  }
-
-  if (data.segmentation_available != null && typeof data.segmentation_available !== "boolean") {
-    throw new Error("segmentation_available must be a boolean.");
-  }
-  if (data.segmentation_overlay_data_url != null && (typeof data.segmentation_overlay_data_url !== "string" || !/^data:image\/(png|jpeg|webp);base64,/i.test(data.segmentation_overlay_data_url))) {
-    throw new Error("segmentation_overlay_data_url must be a valid image data URL.");
-  }
-  if (data.segmentation_guided_gradcam_data_url != null && (typeof data.segmentation_guided_gradcam_data_url !== "string" || !/^data:image\/(png|jpeg|webp);base64,/i.test(data.segmentation_guided_gradcam_data_url))) {
-    throw new Error("segmentation_guided_gradcam_data_url must be a valid image data URL.");
-  }
-
-const imageFields = [
-  "original_data_url",
-  "preprocessed_data_url",
-];
-
-for (const field of imageFields) {
-  if (
-    typeof data[field] !== "string" ||
-    !/^data:image\/(png|jpeg|webp);base64,/i.test(
-      data[field]
+    !Array.isArray(data.probabilities) ||
+    data.probabilities.length !== 5 ||
+    data.probabilities.some(
+      (value) =>
+        typeof value !== "number" ||
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > 1
     )
   ) {
-    throw new Error(
-      `The API response is missing a valid ${field}.`
-    );
+    throw new Error("The API response must include five probabilities between 0 and 1.");
   }
-}
 
+  for (const field of ["original_data_url", "preprocessed_data_url"]) {
+    if (!isValidImageValue(data[field])) {
+      throw new Error(`The API response is missing a valid ${field}.`);
+    }
+  }
+
+  for (const field of [
+    "heatmap_data_url",
+    "overlay_data_url",
+    "segmentation_overlay_data_url",
+    "segmentation_guided_gradcam_data_url",
+  ]) {
+    if (data[field] != null && !isValidImageValue(data[field])) {
+      throw new Error(`${field} must contain a valid image URL or data URL.`);
+    }
+  }
+
+  if (
+    data.segmentation_available != null &&
+    typeof data.segmentation_available !== "boolean"
+  ) {
+    throw new Error("segmentation_available must be a boolean.");
+  }
 
   return data;
 }
