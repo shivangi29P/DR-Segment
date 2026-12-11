@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from vercel.blob import sync as blob
+from urllib.parse import urlparse
 
 import cv2
 import numpy as np
@@ -503,15 +504,6 @@ def predict(image: UploadFile = File(...)):
             for i in range(len(CLASS_NAMES))
         ],
         
-        segmentation_overlay_url = None
-        segmentation_guided_gradcam_url = None
-        
-        original_data_url = upload_data_url("original", result["original_data_url"])
-        preprocessed_url = upload_data_url(
-        "preprocessed",
-        result["preprocessed_data_url"],
-        )
-
         "original_data_url": result["original_data_url"],
         "preprocessed_data_url": result["preprocessed_data_url"],
         "heatmap_data_url": heatmap_data_url,
