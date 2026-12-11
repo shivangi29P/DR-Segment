@@ -13,6 +13,7 @@ import threading
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from vercel.blob import sync as blob
 
 import cv2
 import numpy as np
@@ -34,6 +35,39 @@ from src.preprocessing import preprocess_fundus
 
 DEFAULT_CHECKPOINT = Path("model/best_model.pt")
 
+def upload_preview(
+    name: str,
+    image_bytes: bytes,
+    content_type: str = "image/png",
+    extension: str = "png",
+) -> str:
+    uploaded = blob.put_blob(
+        f"predictions/{name}.{extension}",
+        image_bytes,
+        access="public",
+        content_type=content_type,
+        add_random_suffix=True,
+    )
+    return uploaded.url
+
+def upload_data_url(name: str, data_url: str | None) -> str | None:
+    if not data_url:
+        return None
+
+    header, encoded = data_url.split(",", 1)
+    content_type = header.split(";", 1)[0].removeprefix("data:")
+
+    extensions = {
+        "image/png": "png",
+        "image/jpeg": "jpg",
+    }
+    extension = extensions.get(content_type)
+    if extension is None:
+        raise ValueError(f"Unsupported image type: {content_type}")
+
+    image_bytes = base64.b64decode(encoded, validate=True)
+    return upload_preview(name, image_bytes, content_type, extension)
+    
 
 class PredictionReportPayload(BaseModel):
     grade: int
@@ -341,11 +375,17 @@ def predict(image: UploadFile = File(...)):
             detail="Could not encode the Grad-CAM heatmap.",
         )
 
-    heatmap_data_url = (
-        "data:image/png;base64,"
-        + base64.b64encode(
-            heatmap_png.tobytes()
-        ).decode("ascii")
+    # heatmap_data_url = (
+    #     "data:image/png;base64,"
+    #     + base64.b64encode(
+    #         heatmap_png.tobytes()
+    #     ).decode("ascii")
+    # )
+    heatmap_data_url = upload_preview(
+    "heatmap",
+    heatmap_png.tobytes(),
+    "image/png",
+    "png",
     )
 
 
@@ -371,11 +411,18 @@ def predict(image: UploadFile = File(...)):
             detail="Could not encode the Grad-CAM overlay.",
         )
 
-    overlay_data_url = (
-        "data:image/png;base64,"
-        + base64.b64encode(
-            overlay_png.tobytes()
-        ).decode("ascii")
+    # overlay_data_url = (
+    #     "data:image/png;base64,"
+    #     + base64.b64encode(
+    #         overlay_png.tobytes()
+    #     ).decode("ascii")
+    # )
+
+    overlay_data_url = upload_preview(
+    "overlay",
+    overlay_png.tobytes(),
+    "image/png",
+    "png",
     )
 
     segmentation_overlay_data_url = None
@@ -391,10 +438,16 @@ def predict(image: UploadFile = File(...)):
                 status_code=500,
                 detail="Could not encode the lesion segmentation overlay.",
             )
-        segmentation_overlay_data_url = (
-            "data:image/jpeg;base64,"
-            + base64.b64encode(segmentation_png.tobytes()).decode("ascii")
-        )
+        # segmentation_overlay_data_url = (
+        #     "data:image/jpeg;base64,"
+        #     + base64.b64encode(segmentation_png.tobytes()).decode("ascii")
+        # )
+    segmentation_overlay_data_url = upload_preview(
+    "segmentation-overlay",
+    segmentation_png.tobytes(),
+    "image/jpeg",
+    "jpg",
+    )
 
     if segmentation_probability is not None:
         segmentation_guided_gradcam = build_segmentation_guided_gradcam(
@@ -422,10 +475,17 @@ def predict(image: UploadFile = File(...)):
                 status_code=500,
                 detail="Could not encode the segmentation-guided Grad-CAM overlay.",
             )
-        segmentation_guided_gradcam_data_url = (
-            "data:image/jpeg;base64,"
-            + base64.b64encode(segmentation_heatmap_png.tobytes()).decode("ascii")
-        )
+        # segmentation_guided_gradcam_data_url = (
+        #     "data:image/jpeg;base64,"
+        #     + base64.b64encode(segmentation_heatmap_png.tobytes()).decode("ascii")
+        # )
+
+    segmentation_guided_gradcam_data_url = upload_preview(
+    "segmentation-guided-gradcam",
+    segmentation_heatmap_png.tobytes(),
+    "image/jpeg",
+    "jpg",
+    )
 
     
     # =========================================================
@@ -442,11 +502,18 @@ def predict(image: UploadFile = File(...)):
             float(result["probabilities"][CLASS_NAMES[i]])
             for i in range(len(CLASS_NAMES))
         ],
+        
+        segmentation_overlay_url = None
+        segmentation_guided_gradcam_url = None
+        
+        original_data_url = upload_data_url("original", result["original_data_url"])
+        preprocessed_url = upload_data_url(
+        "preprocessed",
+        result["preprocessed_data_url"],
+        )
 
         "original_data_url": result["original_data_url"],
-        
         "preprocessed_data_url": result["preprocessed_data_url"],
-
         "heatmap_data_url": heatmap_data_url,
         "overlay_data_url": overlay_data_url,
         "segmentation_available": app.state.segmenter is not None,
