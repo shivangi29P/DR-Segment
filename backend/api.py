@@ -13,8 +13,8 @@ import threading
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from vercel.blob import sync as blob
 from urllib.parse import urlparse
+from vercel.blob import sync as blob
 
 import cv2
 import numpy as np
@@ -376,19 +376,12 @@ def predict(image: UploadFile = File(...)):
             detail="Could not encode the Grad-CAM heatmap.",
         )
 
-    # heatmap_data_url = (
-    #     "data:image/png;base64,"
-    #     + base64.b64encode(
-    #         heatmap_png.tobytes()
-    #     ).decode("ascii")
-    # )
     heatmap_data_url = upload_preview(
-    "heatmap",
-    heatmap_png.tobytes(),
-    "image/png",
-    "png",
+        "heatmap",
+        heatmap_png.tobytes(),
+        "image/png",
+        "png",
     )
-
 
     overlay = cv2.addWeighted(
         processed_rgb,
@@ -400,34 +393,22 @@ def predict(image: UploadFile = File(...)):
 
     success, overlay_png = cv2.imencode(
         ".png",
-        cv2.cvtColor(
-            overlay,
-            cv2.COLOR_RGB2BGR,
-        ),
+        cv2.cvtColor(overlay, cv2.COLOR_RGB2BGR),
     )
-
     if not success:
         raise HTTPException(
             status_code=500,
             detail="Could not encode the Grad-CAM overlay.",
         )
 
-    # overlay_data_url = (
-    #     "data:image/png;base64,"
-    #     + base64.b64encode(
-    #         overlay_png.tobytes()
-    #     ).decode("ascii")
-    # )
-
     overlay_data_url = upload_preview(
-    "overlay",
-    overlay_png.tobytes(),
-    "image/png",
-    "png",
+        "overlay",
+        overlay_png.tobytes(),
+        "image/png",
+        "png",
     )
 
     segmentation_overlay_data_url = None
-    segmentation_guided_gradcam_data_url = None
     if segmentation_overlay is not None:
         success, segmentation_png = cv2.imencode(
             ".jpg",
@@ -439,17 +420,14 @@ def predict(image: UploadFile = File(...)):
                 status_code=500,
                 detail="Could not encode the lesion segmentation overlay.",
             )
-        # segmentation_overlay_data_url = (
-        #     "data:image/jpeg;base64,"
-        #     + base64.b64encode(segmentation_png.tobytes()).decode("ascii")
-        # )
-    segmentation_overlay_data_url = upload_preview(
-    "segmentation-overlay",
-    segmentation_png.tobytes(),
-    "image/jpeg",
-    "jpg",
-    )
+        segmentation_overlay_data_url = upload_preview(
+            "segmentation-overlay",
+            segmentation_png.tobytes(),
+            "image/jpeg",
+            "jpg",
+        )
 
+    segmentation_guided_gradcam_data_url = None
     if segmentation_probability is not None:
         segmentation_guided_gradcam = build_segmentation_guided_gradcam(
             rgb,
@@ -457,8 +435,6 @@ def predict(image: UploadFile = File(...)):
             segmentation_probability,
             app.state.segmenter_threshold,
         )
-        # Match the regular Grad-CAM presentation: show the colored map over
-        # the preprocessed fundus instead of showing a heatmap on blue alone.
         segmentation_guided_overlay = cv2.addWeighted(
             processed_rgb.astype(np.uint8),
             0.60,
@@ -476,24 +452,23 @@ def predict(image: UploadFile = File(...)):
                 status_code=500,
                 detail="Could not encode the segmentation-guided Grad-CAM overlay.",
             )
-        # segmentation_guided_gradcam_data_url = (
-        #     "data:image/jpeg;base64,"
-        #     + base64.b64encode(segmentation_heatmap_png.tobytes()).decode("ascii")
-        # )
+        segmentation_guided_gradcam_data_url = upload_preview(
+            "segmentation-guided-gradcam",
+            segmentation_heatmap_png.tobytes(),
+            "image/jpeg",
+            "jpg",
+        )
 
-    segmentation_guided_gradcam_data_url = upload_preview(
-    "segmentation-guided-gradcam",
-    segmentation_heatmap_png.tobytes(),
-    "image/jpeg",
-    "jpg",
-    )
-
-    
     # =========================================================
     # API response
     # =========================================================
 
     grade = result["predicted_class"]
+    original_data_url = upload_data_url("original", result["original_data_url"])
+    preprocessed_data_url = upload_data_url(
+        "preprocessed",
+        result["preprocessed_data_url"],
+    )
 
     return {
         "grade": grade,
@@ -503,9 +478,8 @@ def predict(image: UploadFile = File(...)):
             float(result["probabilities"][CLASS_NAMES[i]])
             for i in range(len(CLASS_NAMES))
         ],
-        
-        "original_data_url": result["original_data_url"],
-        "preprocessed_data_url": result["preprocessed_data_url"],
+        "original_data_url": original_data_url,
+        "preprocessed_data_url": preprocessed_data_url,
         "heatmap_data_url": heatmap_data_url,
         "overlay_data_url": overlay_data_url,
         "segmentation_available": app.state.segmenter is not None,
@@ -557,17 +531,34 @@ def create_prediction_report(payload: PredictionReportPayload):
         if not data_url:
             return None
         try:
-            header, encoded = data_url.split(",", 1)
-            if header not in {"data:image/png;base64", "data:image/jpeg;base64"}:
-                raise ValueError("Unsupported image type")
-            raw = base64.b64decode(encoded, validate=True)
+            if data_url.startswith("data:"):
+                header, encoded = data_url.split(",", 1)
+                if header not in {
+                    "data:image/png;base64",
+                    "data:image/jpeg;base64",
+                }:
+                    raise ValueError("Unsupported image type")
+                raw = base64.b64decode(encoded, validate=True)
+            else:
+                parsed = urlparse(data_url)
+                if (
+                    parsed.scheme != "https"
+                    or not parsed.hostname
+                    or not parsed.hostname.endswith(".blob.vercel-storage.com")
+                ):
+                    raise ValueError("Unsupported image URL")
+                raw = blob.get_blob(data_url, access="public").body
+
             reader = ImageReader(io.BytesIO(raw))
             image_width, image_height = reader.getSize()
             if image_width <= 0 or image_height <= 0:
                 raise ValueError("Invalid image dimensions")
             return reader
-        except (ValueError, OSError, binascii.Error) as error:
-            raise HTTPException(status_code=422, detail="A report image could not be decoded.") from error
+        except Exception as error:
+            raise HTTPException(
+                status_code=422,
+                detail="A report image could not be loaded or decoded.",
+            ) from error
 
     class Pill(Flowable):
         def __init__(self, label, fill, text_color, width=None, height=21, font_size=7.5):
