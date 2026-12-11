@@ -43,6 +43,3 @@ explicit = true
 
 [tool.vercel]
 entrypoint = "backend.api:app"
-
-[tool.vercel]
-entrypoint = "backend.api:app"
